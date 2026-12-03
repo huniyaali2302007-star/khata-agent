@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Khata Agent</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f5;color:#1a2b24}
+header{background:#0f7b5f;color:#fff;padding:18px}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;font-size:14px;opacity:.9}
+main{max-width:680px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 1px 4px #0001}
+h2{margin:0 0 10px;font-size:17px}
+button,label.btn{background:#0f7b5f;color:#fff;border:0;border-radius:10px;padding:12px 16px;font-size:15px;cursor:pointer;display:inline-block}
+button.sm{padding:6px 10px;font-size:13px;background:#e8f3ef;color:#0f7b5f}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #eee}
+.muted{color:#6b7c75;font-size:14px}.warn{background:#fff6e0;border-radius:8px;padding:8px;margin:6px 0;font-size:14px}
+.msg{padding:9px 12px;border-radius:12px;margin:6px 0;white-space:pre-wrap;max-width:88%}
+.you{background:#e8f3ef;margin-left:auto}.agent{background:#f0f0f0}
+#chatbox{max-height:320px;overflow:auto}
+.inp{display:flex;gap:8px;margin-top:8px}.inp input{flex:1;padding:12px;border:1px solid #ccd;border-radius:10px;font-size:15px}
+</style></head><body>
+<header><h1>Khata Agent</h1><p>Photograph your khata. The agent reads it, checks it and runs your ledger.</p></header>
+<main>
+<div class="card"><h2>1. Scan your khata</h2>
+<label class="btn">Take / upload photo<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+<div id="scanOut" style="margin-top:10px"></div></div>
+<div class="card"><h2>2. Who owes you</h2><div id="ledger"></div></div>
+<div class="card"><h2>3. Ask your agent</h2>
+<p class="muted">Try: "Ahmed ka kitna baqaya hai?" or "Sab se zyada udhaar kis ka hai?"</p>
+<div id="chatbox"></div>
+<div class="inp"><input id="q" placeholder="Type in Urdu, Roman Urdu or English"><button id="send">Send</button></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function loadLedger(){
+  const d=await (await fetch('/api/ledger')).json();
+  $('ledger').innerHTML=d.length?d.map(x=>`<div class="row"><span>${esc(x.name)}</span><b>Rs ${Math.round(x.balance).toLocaleString()}</b><button class="sm" data-n="${esc(x.name)}">Reminder</button></div>`).join(''):'<p class="muted">No entries yet. Scan a khata page.</p>';
+}
+$('ledger').onclick=e=>{const n=e.target.dataset.n;if(n)ask('Write a payment reminder in Urdu for '+n)};
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('scanOut').innerHTML='<p class="muted">Agent is reading your khata...</p>';
+  const fd=new FormData();fd.append('image',f);
+  try{
+    const d=await (await fetch('/api/scan',{method:'POST',body:fd})).json();
+    if(d.error)throw new Error(d.error);
+    $('scanOut').innerHTML='<b>Saved '+d.entries.length+' entries</b>'+d.entries.map(x=>`<div class="row"><span>${esc(x.name)} <span class="muted">${esc(x.kind)} ${esc(x.note)}</span></span><b>Rs ${x.amount}</b></div>`).join('')+d.warnings.map(w=>`<div class="warn">Check: ${esc(w)}</div>`).join('');
+    loadLedger();
+  }catch(err){$('scanOut').innerHTML='<div class="warn">Error: '+esc(err.message)+'</div>'}
+};
+function add(who,t){const d=document.createElement('div');d.className='msg '+who;d.dir='auto';d.textContent=t;$('chatbox').appendChild(d);$('chatbox').scrollTop=1e9}
+async function ask(m){
+  add('you',m);add('agent','...');
+  try{
+    const d=await (await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:m})})).json();
+    $('chatbox').lastChild.remove();add('agent',d.reply||d.error);loadLedger();
+  }catch(e){$('chatbox').lastChild.remove();add('agent','Error: '+e.message)}
+}
+$('send').onclick=()=>{const v=$('q').value.trim();if(v){$('q').value='';ask(v)}};
+$('q').onkeydown=e=>{if(e.key==='Enter')$('send').click()};
+loadLedger();
+</script></body></html>
